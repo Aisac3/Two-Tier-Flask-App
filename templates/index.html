@@ -99,12 +99,50 @@
             text-align: left;
         }
 
+        .stats-bar {
+            margin-bottom: 12px;
+            padding: 8px 12px;
+            background: rgba(85, 153, 255, 0.15);
+            border-radius: 8px;
+            font-size: 0.9rem;
+            color: #5599FF;
+        }
+
         .messages p {
             padding: 8px;
             background: rgba(255, 255, 255, 0.07);
             border-radius: 8px;
             margin-bottom: 6px;
             font-size: 0.95rem;
+        }
+
+        .message-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .msg-text {
+            flex: 1;
+        }
+
+        .btn-delete {
+            flex-shrink: 0;
+            width: 28px;
+            height: 28px;
+            border: none;
+            background: rgba(255, 100, 100, 0.4);
+            color: #ff6b6b;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1.2rem;
+            line-height: 1;
+            transition: all 0.2s ease;
+        }
+
+        .btn-delete:hover {
+            background: rgba(255, 100, 100, 0.7);
         }
 
         input[type="text"] {
@@ -183,9 +221,16 @@
                 </p>
             </div>
 
+            <div class="stats-bar">
+                <span id="messageCount">Loading...</span>
+            </div>
+
             <div class="messages">
                 {% for message in messages %}
-                    <p>{{ message[0] }}</p>
+                    <p class="message-item" data-id="{{ message[0] }}">
+                        <span class="msg-text">{{ message[1] }}</span>
+                        <button type="button" class="btn-delete" title="Delete">×</button>
+                    </p>
                 {% endfor %}
             </div>
 
@@ -198,7 +243,17 @@
 
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script>
+        function refreshStats() {
+            $.get("/api/stats", function(data) {
+                $("#messageCount").text("Total messages: " + (data.total_messages || 0));
+            }).fail(function() {
+                $("#messageCount").text("Total messages: —");
+            });
+        }
+
         $(document).ready(function() {
+            refreshStats();
+
             $("#messageForm").on("submit", function(event) {
                 event.preventDefault();
                 let messageInput = $("input[name='new_message']");
@@ -215,12 +270,34 @@
                     data: { new_message: message },
                     success: function(response) {
                         if (response && response.message) {
-                            $(".messages").append("<p>" + response.message + "</p>");
+                            let id = response.id || "new";
+                            let escaped = $("<div>").text(response.message).html();
+                            $(".messages").prepend(
+                                '<p class="message-item" data-id="' + id + '">' +
+                                '<span class="msg-text">' + escaped + '</span>' +
+                                '<button type="button" class="btn-delete" title="Delete">×</button></p>'
+                            );
                             messageInput.val("");
+                            refreshStats();
                         }
                     },
                     error: function(xhr, status, error) {
                         console.error("AJAX Error:", status, error);
+                    }
+                });
+            });
+
+            $(document).on("click", ".btn-delete", function() {
+                let $item = $(this).closest(".message-item");
+                let id = $item.data("id");
+                $.ajax({
+                    url: "/message/" + id,
+                    type: "DELETE",
+                    success: function() {
+                        $item.fadeOut(function() { $(this).remove(); refreshStats(); });
+                    },
+                    error: function() {
+                        $item.fadeOut(function() { $(this).remove(); refreshStats(); });
                     }
                 });
             });

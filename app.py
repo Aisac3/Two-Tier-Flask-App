@@ -22,13 +22,33 @@ def init_db():
             message TEXT
         );
         ''')
-        mysql.connection.commit()  
+        mysql.connection.commit()
         cur.close()
+
+@app.route('/health')
+def health():
+    """Health check endpoint for Docker/K8s and load balancers."""
+    try:
+        cur = mysql.connection.cursor()
+        cur.execute('SELECT 1')
+        cur.close()
+        return jsonify({'status': 'healthy', 'database': 'connected'}), 200
+    except Exception:
+        return jsonify({'status': 'unhealthy', 'database': 'disconnected'}), 503
+
+@app.route('/api/stats')
+def stats():
+    """Return message count and basic stats."""
+    cur = mysql.connection.cursor()
+    cur.execute('SELECT COUNT(*) FROM messages')
+    count = cur.fetchone()[0]
+    cur.close()
+    return jsonify({'total_messages': count})
 
 @app.route('/')
 def hello():
     cur = mysql.connection.cursor()
-    cur.execute('SELECT message FROM messages')
+    cur.execute('SELECT id, message FROM messages ORDER BY id DESC')
     messages = cur.fetchall()
     cur.close()
     return render_template('index.html', messages=messages)
@@ -39,8 +59,21 @@ def submit():
     cur = mysql.connection.cursor()
     cur.execute('INSERT INTO messages (message) VALUES (%s)', [new_message])
     mysql.connection.commit()
+    new_id = cur.lastrowid
     cur.close()
-    return jsonify({'message': new_message})
+    return jsonify({'message': new_message, 'id': new_id})
+
+@app.route('/message/<int:msg_id>', methods=['DELETE'])
+def delete_message(msg_id):
+    """Delete a message by ID."""
+    cur = mysql.connection.cursor()
+    cur.execute('DELETE FROM messages WHERE id = %s', [msg_id])
+    mysql.connection.commit()
+    deleted = cur.rowcount
+    cur.close()
+    if deleted:
+        return jsonify({'deleted': True, 'id': msg_id}), 200
+    return jsonify({'deleted': False, 'id': msg_id}), 404
 
 if __name__ == '__main__':
     init_db()
